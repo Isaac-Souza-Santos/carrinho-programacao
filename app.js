@@ -60,10 +60,11 @@
     $('dialogo-sim').textContent = sim;
     $('dialogo').showModal();
     return new Promise(responder => {
-      const fim = valor => { $('dialogo').onclose = null; $('dialogo').close(); responder(valor); };
+      const fim = valor => { $('dialogo').close(); responder(valor); };
       $('dialogo-sim').onclick = () => fim(true);
       $('dialogo-nao').onclick = () => fim(false);
-      $('dialogo').onclose = () => responder(false);
+      // Esc. Não usar 'close': ele chega atrasado e cancelaria a pergunta seguinte.
+      $('dialogo').oncancel = () => responder(false);
     });
   }
 
@@ -458,23 +459,46 @@
     return { blob: doc.output('blob'), nome: `Programação do carrinho - ${titulo}.pdf` };
   }
 
-  async function compartilhar() {
+  /** Confere a programação e gera o PDF; null se não der ou se a pessoa desistir. */
+  async function prepararPdf() {
     const linhas = linhasDoMes();
     const prontas = linhas.filter(R.temGente);
-    if (!prontas.length) return avisar('Escolha pelo menos um publicador antes de compartilhar.');
-    const vazias = linhas.length - prontas.length;
-    const repetidas = R.conflitos(prontas).size;
-    const alertas = [vazias && `${vazias} saída(s) sem publicador ficam de fora do PDF.`,
-      repetidas && 'Há alguém escalado duas vezes no mesmo dia e horário.'].filter(Boolean);
-    if (alertas.length && !await perguntar(`${alertas.join(' ')} Gerar assim mesmo?`, 'Gerar PDF')) return;
-    const { blob, nome } = gerarPdf(prontas);
-    const arquivo = new File([blob], nome, { type: 'application/pdf' });
-    const celular = matchMedia('(pointer: coarse)').matches;
-    if (celular && navigator.canShare?.({ files: [arquivo] })) {
-      try { await navigator.share({ files: [arquivo], title: nome }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    if (!prontas.length) {
+      avisar('Escolha pelo menos um publicador antes de gerar o PDF.');
+      return null;
     }
-    baixarArquivo(blob, nome);
-    avisar('PDF baixado. É esse arquivo que você envia.');
+    const vazias = linhas.length - prontas.length;
+    const alertas = [vazias && `${vazias === 1 ? '1 saída sem publicador fica' : `${vazias} saídas sem publicador ficam`} de fora do PDF.`,
+      R.conflitos(prontas).size && 'Há alguém escalado duas vezes no mesmo dia e horário.'].filter(Boolean);
+    if (alertas.length && !await perguntar(`${alertas.join(' ')} Gerar assim mesmo?`, 'Gerar PDF')) return null;
+    return gerarPdf(prontas);
+  }
+
+  async function baixarPdf() {
+    const pdf = await prepararPdf();
+    if (!pdf) return;
+    baixarArquivo(pdf.blob, pdf.nome);
+    avisar('PDF baixado.');
+  }
+
+  async function enviarWhatsapp() {
+    const pdf = await prepararPdf();
+    if (!pdf) return;
+    const arquivo = new File([pdf.blob], pdf.nome, { type: 'application/pdf' });
+    // No celular a tela de compartilhar leva o PDF junto; é só escolher o WhatsApp.
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [arquivo] })) {
+      try {
+        await navigator.share({ files: [arquivo] });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return; // fechou sem enviar
+      }
+    }
+    // No computador nenhum site consegue anexar arquivo no WhatsApp.
+    baixarArquivo(pdf.blob, pdf.nome);
+    if (await perguntar(`O PDF "${pdf.nome}" foi baixado. No WhatsApp, abra a conversa e anexe esse arquivo como documento.`, 'Abrir WhatsApp')) {
+      window.open('https://web.whatsapp.com/', '_blank', 'noopener');
+    }
   }
 
   // --------------------------------------------------------------- navegação
@@ -513,7 +537,8 @@
   $('mes-seguinte').onclick = () => irPara(partes()[0], partes()[1] + 1);
   $('abas').onclick = e => { if (e.target.dataset.aba) { aba = e.target.dataset.aba; desenhar(); } };
   $('nova-linha').onclick = novaLinha;
-  $('compartilhar').onclick = compartilhar;
+  $('gerar-pdf').onclick = baixarPdf;
+  $('whatsapp').onclick = enviarWhatsapp;
   $('filtro').oninput = desenharPessoas;
   $('nova-pessoa').onsubmit = e => {
     e.preventDefault();
