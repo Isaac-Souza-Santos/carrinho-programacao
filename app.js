@@ -27,6 +27,8 @@
   let chave = R.chaveMes(inicial.getFullYear(), inicial.getMonth() + 1);
   let aba = 'montar';
   let abertas = new Set(); // saídas com os detalhes abertos para edição
+  let cofre = null; // dados embaralhados publicados no site, se houver
+  let pedindoSenha = false;
 
   function carregarSalvo() {
     try {
@@ -379,13 +381,48 @@
       return avisar(e instanceof SyntaxError ? 'Este arquivo não é um arquivo de dados do carrinho.' : e.message);
     }
     if (estado && !await perguntar('Trocar tudo que está neste aparelho pelos dados do arquivo?', 'Trocar')) return;
+    usarDados(novo);
+  }
+
+  function usarDados(novo) {
     estado = novo;
+    pedindoSenha = false;
     abertas = new Set();
     const futuros = Object.keys(novo.meses).filter(k => k >= mesAtual).sort();
     if (futuros.length) chave = futuros[0];
     salvar();
     desenhar();
     avisar(`Dados carregados: ${novo.pessoas.length} pessoas e ${novo.turnos.length} horários.`);
+  }
+
+  async function procurarCofre() {
+    try {
+      const resposta = await fetch('dados.cifrado', { cache: 'no-store' });
+      if (!resposta.ok) return;
+      cofre = await resposta.json();
+    } catch {
+      return; // sem internet ou sem dados publicados: o site segue pelo arquivo
+    }
+    $('buscar-cofre').hidden = false;
+    if (!estado) { pedindoSenha = true; desenhar(); }
+  }
+
+  async function destrancar(e) {
+    e.preventDefault();
+    $('erro-senha').textContent = '';
+    $('abrir-cofre').disabled = true;
+    $('abrir-cofre').textContent = 'Abrindo…';
+    const claro = await Cofre.abrir(cofre, $('senha').value);
+    $('abrir-cofre').disabled = false;
+    $('abrir-cofre').textContent = 'Abrir';
+    if (!claro) {
+      $('erro-senha').textContent = 'Senha errada. Confira e tente de novo.';
+      $('senha').select();
+      return;
+    }
+    $('senha').value = '';
+    if (estado && !await perguntar('Trocar tudo que está neste aparelho pelos dados publicados? O que você mudou aqui e não publicou se perde.', 'Trocar')) return;
+    usarDados(R.lerDados(claro));
   }
 
   function gerarPdf(linhas) {
@@ -443,11 +480,15 @@
   // --------------------------------------------------------------- navegação
 
   function desenhar() {
+    const pronto = Boolean(estado) && !pedindoSenha;
+    $('cofre').hidden = !pedindoSenha;
+    $('sair-cofre').hidden = !estado;
+    $('titulo-inicio').textContent = pedindoSenha ? 'Ou use um arquivo' : 'Comece pelos seus dados';
     $('inicio').hidden = Boolean(estado);
-    $('abas').hidden = $('barra-mes').hidden = !estado;
-    $('montar').hidden = !estado || aba !== 'montar';
-    $('configurar').hidden = !estado || aba !== 'configurar';
-    if (!estado) return;
+    $('abas').hidden = $('barra-mes').hidden = !pronto;
+    $('montar').hidden = !pronto || aba !== 'montar';
+    $('configurar').hidden = !pronto || aba !== 'configurar';
+    if (!pronto) return;
     const [ano, mes] = chave.split('-').map(Number);
     $('mes').value = mes;
     $('ano').value = ano;
@@ -484,7 +525,7 @@
     desenharConfigurar();
     $('turnos').lastElementChild.querySelector('select').focus();
   };
-  $('do-zero').onclick = () => { estado = { versao: 1, turnos: [], pessoas: [], meses: {} }; aba = 'configurar'; salvar(); desenhar(); };
+  $('do-zero').onclick = () => { pedindoSenha = false; estado = { versao: 1, turnos: [], pessoas: [], meses: {} }; aba = 'configurar'; salvar(); desenhar(); };
   $('baixar').onclick = () => {
     const d = new Date();
     baixarArquivo(new Blob([JSON.stringify(estado, null, 1)], { type: 'application/json' }),
@@ -496,8 +537,12 @@
     localStorage.removeItem(CHAVE);
     estado = null;
     aba = 'montar';
+    pedindoSenha = Boolean(cofre);
     desenhar();
   };
+  $('destrancar').onsubmit = destrancar;
+  $('buscar-cofre').onclick = () => { pedindoSenha = true; desenhar(); $('senha').focus(); };
+  $('sair-cofre').onclick = () => { pedindoSenha = false; $('senha').value = $('erro-senha').textContent = ''; desenhar(); };
   document.querySelectorAll('[data-carregar]').forEach(b => { b.onclick = () => $('arquivo').click(); });
   $('arquivo').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await carregarArquivo(f); };
   // outra aba do navegador mudou os dados: acompanha, para uma não apagar a outra
@@ -505,4 +550,5 @@
 
   carregarSalvo();
   desenhar();
+  procurarCofre();
 })();

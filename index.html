@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
   <title>Programação do carrinho</title>
   <link rel="icon" href="icone.svg" type="image/svg+xml">
   <link rel="stylesheet" href="estilo.css">
@@ -27,9 +27,21 @@
   </header>
 
   <main class="miolo">
+    <section id="cofre" hidden>
+      <h2>Digite a senha</h2>
+      <p>Neste aparelho você só precisa digitar uma vez.</p>
+      <form id="destrancar" class="acoes">
+        <input type="text" name="usuario" value="carrinho" autocomplete="username" hidden>
+        <input id="senha" type="password" autocomplete="current-password" aria-label="Senha" required>
+        <button type="submit" class="principal" id="abrir-cofre">Abrir</button>
+        <button type="button" id="sair-cofre">Voltar</button>
+      </form>
+      <p id="erro-senha" role="alert"></p>
+    </section>
+
     <section id="inicio" hidden>
-      <h2>Comece pelos seus dados</h2>
-      <p>Este site não guarda nomes na internet. As pessoas e os horários ficam só neste aparelho.</p>
+      <h2 id="titulo-inicio">Comece pelos seus dados</h2>
+      <p>Nenhum nome fica à mostra na internet. O que você montar fica salvo neste aparelho.</p>
       <div class="acoes">
         <button type="button" class="principal" data-carregar>Carregar arquivo de dados</button>
         <button type="button" id="do-zero">Começar do zero</button>
@@ -68,6 +80,7 @@
       <p>Tudo fica salvo só neste navegador. Baixe uma cópia de vez em quando, e use o mesmo arquivo para abrir em outro aparelho.</p>
       <div class="acoes">
         <button type="button" id="baixar">Baixar cópia</button>
+        <button type="button" id="buscar-cofre" hidden>Buscar dados publicados</button>
         <button type="button" data-carregar>Carregar arquivo de dados</button>
         <button type="button" class="perigo" id="apagar">Apagar tudo deste aparelho</button>
       </div>
@@ -87,6 +100,7 @@
   <script src="vendor/jspdf.umd.min.js"></script>
   <script src="vendor/jspdf.plugin.autotable.min.js"></script>
   <script src="regras.js"></script>
+  <script src="cofre.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

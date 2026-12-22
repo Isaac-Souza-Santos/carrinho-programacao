@@ -46,6 +46,9 @@ input, select { width: 100%; padding: 8px 10px; }
 .barra > input { width: min(280px, 100%); }
 #nova-pessoa input { flex: 1 1 180px; width: auto; }
 
+#destrancar input { flex: 1 1 220px; max-width: 340px; }
+#erro-senha { margin-top: 10px; color: var(--perigo); font-weight: 600; }
+
 /* saídas */
 .linha { display: grid; grid-template-columns: 158px minmax(0, 1fr) 190px 78px; gap: 8px 16px; align-items: center; padding: 9px 10px; border-bottom: 1px solid var(--linha); }
 .linha.faixa { background: var(--faixa); }

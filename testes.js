@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const R = require('./regras.js');
+const Cofre = require('./cofre.js');
 
 const estado = () => R.lerDados({
   turnos: [
@@ -45,4 +46,14 @@ assert.deepEqual([...R.conflitos([linha(1, ['NOME B', '', '']), linha(2, ['', 'N
 assert.deepEqual(R.lerDados(JSON.parse(JSON.stringify(e))), e);
 for (const ruim of [null, [], {}, { turnos: 1, pessoas: [] }]) assert.throws(() => R.lerDados(ruim));
 assert.deepEqual(R.lerDados({ turnos: [], pessoas: [], meses: { 'x': { linhas: [] }, '2027-13': { linhas: [] } } }).meses, {});
-console.log('testes ok');
+
+// cofre: abre com a senha certa, não abre com outra, não deixa nome à mostra
+(async () => {
+  const cofre = await Cofre.trancar(e, 'uma frase de teste ç');
+  assert.deepEqual(await Cofre.abrir(cofre, ' uma frase de teste ç '), e);
+  assert.equal(await Cofre.abrir(cofre, 'uma frase de teste c'), null);
+  assert.equal(await Cofre.abrir({ ...cofre, dados: `AAAA${cofre.dados.slice(4)}` }, 'uma frase de teste ç'), null, 'arquivo mexido');
+  assert.ok(!JSON.stringify(cofre).includes('NOM'));
+  assert.notEqual((await Cofre.trancar(e, 'uma frase de teste ç')).dados, cofre.dados, 'nunca repete');
+  console.log('testes ok');
+})();
