@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Programação do carrinho</title>
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header>
+    <div class="miolo topo">
+      <h1>Testemunho público com carrinho</h1>
+      <div class="mes" id="barra-mes">
+        <button type="button" id="mes-anterior" aria-label="Mês anterior">‹</button>
+        <select id="mes" aria-label="Mês"></select>
+        <input id="ano" type="number" min="2020" max="2099" aria-label="Ano">
+        <button type="button" id="mes-seguinte" aria-label="Próximo mês">›</button>
+      </div>
+    </div>
+    <nav class="miolo" id="abas">
+      <button type="button" data-aba="montar">Montar</button>
+      <button type="button" data-aba="configurar">Configurar</button>
+    </nav>
+  </header>
+
+  <main class="miolo">
+    <section id="inicio" hidden>
+      <h2>Comece pelos seus dados</h2>
+      <p>Este site não guarda nomes na internet. As pessoas e os horários ficam só neste aparelho.</p>
+      <div class="acoes">
+        <button type="button" class="principal" data-carregar>Carregar arquivo de dados</button>
+        <button type="button" id="do-zero">Começar do zero</button>
+      </div>
+    </section>
+
+    <section id="montar" hidden>
+      <div class="barra">
+        <p id="resumo" role="status"></p>
+        <div class="acoes">
+          <button type="button" id="nova-linha">Acrescentar saída</button>
+          <button type="button" class="principal" id="compartilhar">Compartilhar PDF</button>
+        </div>
+      </div>
+      <div id="linhas"></div>
+    </section>
+
+    <section id="configurar" hidden>
+      <h2>Pessoas</h2>
+      <p>Marque quem pode em cada horário. A mudança aparece na hora nas listas da aba Montar.</p>
+      <div class="barra">
+        <input id="filtro" type="search" placeholder="Buscar pessoa" aria-label="Buscar pessoa">
+        <form id="nova-pessoa" class="acoes">
+          <input id="nome-novo" placeholder="Nome novo" aria-label="Nome novo" autocomplete="off">
+          <button type="submit">Acrescentar pessoa</button>
+        </form>
+      </div>
+      <div class="rolagem"><table id="pessoas"></table></div>
+
+      <h2>Horários de saída</h2>
+      <p>Mudar um horário atualiza o mês atual e os próximos. Saída que já tem gente escalada nunca é apagada.</p>
+      <div id="turnos"></div>
+      <button type="button" id="novo-turno">Acrescentar horário</button>
+
+      <h2>Seus dados</h2>
+      <p>Tudo fica salvo só neste navegador. Baixe uma cópia de vez em quando, e use o mesmo arquivo para abrir em outro aparelho.</p>
+      <div class="acoes">
+        <button type="button" id="baixar">Baixar cópia</button>
+        <button type="button" data-carregar>Carregar arquivo de dados</button>
+        <button type="button" class="perigo" id="apagar">Apagar tudo deste aparelho</button>
+      </div>
+    </section>
+  </main>
+
+  <input type="file" id="arquivo" accept=".json,application/json" hidden>
+  <dialog id="dialogo">
+    <p id="dialogo-texto"></p>
+    <div class="acoes">
+      <button type="button" id="dialogo-nao">Cancelar</button>
+      <button type="button" class="principal" id="dialogo-sim">Continuar</button>
+    </div>
+  </dialog>
+  <div id="aviso" role="status" aria-live="polite"></div>
+
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="vendor/jspdf.plugin.autotable.min.js"></script>
+  <script src="regras.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
