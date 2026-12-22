@@ -29,6 +29,7 @@
   let abertas = new Set(); // saídas com os detalhes abertos para edição
   let cofre = null; // dados embaralhados publicados no site, se houver
   let pedindoSenha = false;
+  const CHAVE_LINK = 'carrinho-link'; // senha que veio no link, para buscar de novo sem digitar
 
   function carregarSalvo() {
     try {
@@ -396,16 +397,53 @@
     avisar(`Dados carregados: ${novo.pessoas.length} pessoas e ${novo.turnos.length} horários.`);
   }
 
-  async function procurarCofre() {
+  /** Tira a senha de um link (…#chave=abc) ou devolve o próprio texto. */
+  const senhaDoTexto = texto => {
+    const achou = /#chave=([^&\s]+)/.exec(texto);
+    return achou ? decodeURIComponent(achou[1]) : texto;
+  };
+
+  /** Guarda a senha do link e a tira do endereço, para não ir junto se a página for compartilhada. */
+  function receberLink() {
+    if (!location.hash.startsWith('#chave=')) return false;
+    localStorage.setItem(CHAVE_LINK, senhaDoTexto(location.hash));
+    history.replaceState(null, '', location.pathname + location.search);
+    return true;
+  }
+
+  /** Abre os dados publicados com a senha do link. Devolve false se for preciso digitar. */
+  async function abrirPeloLink() {
+    const senha = localStorage.getItem(CHAVE_LINK);
+    if (!cofre || !senha) return false;
+    const claro = await Cofre.abrir(cofre, senha);
+    if (!claro) {
+      localStorage.removeItem(CHAVE_LINK);
+      $('erro-senha').textContent = 'Este link não vale mais. Use o link novo.';
+      return false;
+    }
+    await trocarPelosPublicados(claro);
+    return true;
+  }
+
+  async function trocarPelosPublicados(claro) {
+    if (estado && !await perguntar('Trocar tudo que está neste aparelho pelos dados publicados? O que você mudou aqui e não publicou se perde.', 'Trocar')) return;
+    usarDados(R.lerDados(claro));
+  }
+
+  async function baixarCofre() {
     try {
       const resposta = await fetch('dados.cifrado', { cache: 'no-store' });
-      if (!resposta.ok) return;
-      cofre = await resposta.json();
+      if (resposta.ok) cofre = await resposta.json();
     } catch {
-      return; // sem internet ou sem dados publicados: o site segue pelo arquivo
+      // sem internet ou sem dados publicados: o site segue com o que já tem
     }
+  }
+
+  async function procurarCofre() {
+    await baixarCofre();
+    if (!cofre) return;
     $('buscar-cofre').hidden = false;
-    if (!estado) { pedindoSenha = true; desenhar(); }
+    if (!estado && !await abrirPeloLink()) { pedindoSenha = true; desenhar(); }
   }
 
   async function destrancar(e) {
@@ -413,17 +451,17 @@
     $('erro-senha').textContent = '';
     $('abrir-cofre').disabled = true;
     $('abrir-cofre').textContent = 'Abrindo…';
-    const claro = await Cofre.abrir(cofre, $('senha').value);
+    const claro = await Cofre.abrir(cofre, senhaDoTexto($('senha').value));
     $('abrir-cofre').disabled = false;
     $('abrir-cofre').textContent = 'Abrir';
     if (!claro) {
-      $('erro-senha').textContent = 'Senha errada. Confira e tente de novo.';
+      $('erro-senha').textContent = 'Link ou senha errada. Confira e tente de novo.';
       $('senha').select();
       return;
     }
+    localStorage.setItem(CHAVE_LINK, senhaDoTexto($('senha').value));
     $('senha').value = '';
-    if (estado && !await perguntar('Trocar tudo que está neste aparelho pelos dados publicados? O que você mudou aqui e não publicou se perde.', 'Trocar')) return;
-    usarDados(R.lerDados(claro));
+    await trocarPelosPublicados(claro);
   }
 
   function gerarPdf(linhas) {
@@ -560,19 +598,29 @@
   $('apagar').onclick = async () => {
     if (!await perguntar('Apagar pessoas, horários e programações deste aparelho? Sem uma cópia baixada, não dá para recuperar.', 'Apagar tudo')) return;
     localStorage.removeItem(CHAVE);
+    localStorage.removeItem(CHAVE_LINK);
     estado = null;
     aba = 'montar';
     pedindoSenha = Boolean(cofre);
     desenhar();
   };
   $('destrancar').onsubmit = destrancar;
-  $('buscar-cofre').onclick = () => { pedindoSenha = true; desenhar(); $('senha').focus(); };
+  $('buscar-cofre').onclick = async () => {
+    await baixarCofre();
+    if (await abrirPeloLink()) return;
+    pedindoSenha = true;
+    desenhar();
+    $('senha').focus();
+  };
   $('sair-cofre').onclick = () => { pedindoSenha = false; $('senha').value = $('erro-senha').textContent = ''; desenhar(); };
   document.querySelectorAll('[data-carregar]').forEach(b => { b.onclick = () => $('arquivo').click(); });
   $('arquivo').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await carregarArquivo(f); };
   // outra aba do navegador mudou os dados: acompanha, para uma não apagar a outra
   addEventListener('storage', e => { if (e.key === CHAVE) { estado = null; carregarSalvo(); desenhar(); } });
 
+  addEventListener('hashchange', () => { if (receberLink()) procurarCofre(); });
+
+  receberLink();
   carregarSalvo();
   desenhar();
   procurarCofre();

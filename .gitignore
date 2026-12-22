@@ -1,5 +1,6 @@
 # Dados de pessoas nunca entram neste repositório (ele é público)
 *.json
+link-secreto.txt
 *.pdf
 *.csv
 *.xlsx

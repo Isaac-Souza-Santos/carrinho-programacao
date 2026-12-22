@@ -12,10 +12,11 @@ dá para baixar uma cópia e carregar em outro aparelho. O `.gitignore` bloqueia
 esses arquivos: nunca os envie para cá.
 
 Para o site abrir já preenchido, `publicar.js` (ou arrastar o arquivo para
-`Publicar com senha.bat`) embaralha os dados com uma senha e envia só o
-`dados.cifrado` (AES-GCM, chave por PBKDF2-SHA256 com 600 mil iterações). As
-versões antigas ficam no histórico do git com a senha da época: trocar a senha
-não protege o que já foi publicado com a anterior.
+`Publicar dados.bat`) embaralha os dados com uma senha forte e envia só o
+`dados.cifrado` (AES-GCM, chave por PBKDF2-SHA256 com 600 mil iterações). A
+senha vai no fim do link (`#chave=…`), parte que o navegador não manda ao
+servidor. O link fica em `link-secreto.txt`, fora do git. As versões antigas
+ficam no histórico: trocar o link não protege o que já foi publicado antes.
 
 ## Arquivos
 
