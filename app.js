@@ -247,7 +247,7 @@
     }
     const prontas = linhas.filter(R.temGente).length;
     $('resumo').textContent = linhas.length
-      ? `${prontas} de ${linhas.length} saídas com publicador`
+      ? `${R.periodo(estado, chave).inteiro ? '' : `${nomeDaProgramacao()}: `}${prontas} de ${linhas.length} saídas com publicador`
       : 'Nenhuma saída neste mês. Acrescente uma saída ou cadastre os horários em Configurar.';
   }
 
@@ -342,7 +342,7 @@
     const opcoesSemana = ['TODAS', '1 2', '3 5', '1 3', '2 4', 'NENHUMA'];
     const nomeSemana = s => s === 'TODAS' ? 'Todas' : s === 'NENHUMA' ? 'Nenhuma' : s.split(/\D+/).filter(Boolean).map(n => `${n}ª`).join(' e ');
     $('turnos').replaceChildren(...estado.turnos.map(t => {
-      const mudar = (campo, v) => { t[campo] = v; acertarMeses(); desenharPessoas(); };
+      const mudar = (campo, v) => { t[campo] = v; acertarMeses(); desenharPeriodo(); desenharPessoas(); };
       return el('div', { className: 'cartao' },
         el('label', {}, 'Dia', el('select', { onchange: e => mudar('dia', Number(e.target.value)) },
           ...[1, 2, 3, 4, 5, 6, 0].map(d => el('option', { value: d, textContent: R.DIAS[d], selected: d === t.dia })))),
@@ -362,7 +362,78 @@
     }));
   }
 
-  function desenharConfigurar() { desenharPessoas(); desenharTurnos(); }
+  // período e dias do mês que está no topo
+
+  function desenharPeriodo() {
+    const p = R.periodo(estado, chave);
+    const [ano, mes] = chave.split('-').map(Number);
+    $('titulo-periodo').textContent = `Período e dias de ${R.MESES[mes - 1]} ${ano}`;
+    $('de').value = p.de;
+    $('ate').value = p.ate;
+    $('mes-inteiro').hidden = p.inteiro;
+    const dias = R.diasEntre(p.de, p.ate);
+    $('dias').replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(d => el('span', { className: 'semana', textContent: R.DIAS[d].slice(0, 3) })),
+      ...dias.map((data, i) => {
+        const saidas = linhasDoMes().filter(l => l.data === data);
+        const n = saidas.length;
+        const dia = Number(data.slice(8));
+        const no = el('button', { type: 'button', 'aria-pressed': String(n > 0), 'data-dia': data,
+          'aria-label': `${R.rotuloData(data)}: ${n ? `${n} ${n === 1 ? 'saída' : 'saídas'}. Tirar o dia` : 'sem saída. Pôr o dia'}`,
+          onclick: () => n ? tirarDia(data, saidas) : porDia(data) },
+          dia === 1 || !i ? R.rotuloData(data).split(' ')[0] : String(dia),
+          el('small', { textContent: n ? `${n} ${n === 1 ? 'saída' : 'saídas'}` : '' }));
+        if (!i) no.style.gridColumnStart = (R.diaDaSemana(data) + 6) % 7 + 1;
+        return no;
+      }));
+  }
+
+  function mudouPeriodo(focar = null) {
+    salvar();
+    desenharPeriodo();
+    if (focar) $('dias').querySelector(`[data-dia="${focar}"]`)?.focus();
+  }
+
+  async function tirarDia(data, saidas) {
+    const nomes = [...new Set(saidas.flatMap(l => l.p.filter(Boolean)))];
+    if (nomes.length && !await perguntar(`Tirar ${R.rotuloData(data)}? Já tem gente escalada: ${nomes.join(', ')}.`, 'Tirar o dia')) return;
+    R.tirarDia(estado, chave, data);
+    mudouPeriodo(data);
+  }
+
+  function porDia(data) {
+    const nova = R.porDia(estado, chave, data);
+    if (nova) {
+      abertas.add(nova.id);
+      avisar(`${R.rotuloData(data)} entrou sem horário. Complete o horário e o local na aba Montar.`);
+    }
+    mudouPeriodo(data);
+  }
+
+  async function usarPeriodo(de, ate) {
+    const inteiro = !de && !ate;
+    const problema = !inteiro && R.problemaNoPeriodo(estado, chave, de, ate);
+    if (problema) return avisar(problema);
+    const copia = structuredClone(estado);
+    R.mudarPeriodo(copia, chave, de, ate);
+    const ficam = new Set(copia.meses[chave].linhas.map(l => l.id));
+    const saem = linhasDoMes().filter(l => R.temGente(l) && !ficam.has(l.id)).length;
+    if (saem && !await perguntar(`${saem === 1 ? '1 saída com gente escalada fica' : `${saem} saídas com gente escalada ficam`} fora desse período e ${saem === 1 ? 'será apagada' : 'serão apagadas'}.`, 'Mudar o período')) return desenharPeriodo();
+    R.mudarPeriodo(estado, chave, de, ate);
+    mudouPeriodo();
+    avisar('Período mudado.');
+  }
+
+  /** "Janeiro 2027" ou, com período escolhido, "15/jan a 14/fev 2027". */
+  function nomeDaProgramacao() {
+    const p = R.periodo(estado, chave);
+    const [ano, mes] = chave.split('-').map(Number);
+    if (p.inteiro) return `${R.MESES[mes - 1]} ${ano}`;
+    const curta = data => R.rotuloData(data).split(' ')[0];
+    const [a, b] = [p.de.slice(0, 4), p.ate.slice(0, 4)];
+    return `${curta(p.de)}${a === b ? '' : ` ${a}`} a ${curta(p.ate)} ${b}`;
+  }
+
+  function desenharConfigurar() { desenharPeriodo(); desenharPessoas(); desenharTurnos(); }
 
   // --------------------------------------------------------------- arquivos
 
@@ -465,10 +536,9 @@
   }
 
   function gerarPdf(linhas) {
-    const [ano, mes] = chave.split('-').map(Number);
     const doc = new jspdf.jsPDF({ unit: 'pt', format: 'a4' });
     const largura = doc.internal.pageSize.getWidth();
-    const titulo = `${R.MESES[mes - 1]} ${ano}`;
+    const titulo = nomeDaProgramacao();
     doc.setProperties({ title: `Programação do carrinho - ${titulo}` });
     const corpo = linhas.map(l => [R.rotuloData(l.data), l.p.filter(Boolean).join(' / '), l.carrinho, l.local, l.horario]);
     const faixas = [];
@@ -494,7 +564,7 @@
         doc.text('1 Coríntios 14:40; Mateus 5:37; Filipenses 1:10; Isaías 52:7; Colossenses 4:5; Eclesiastes 5:5', 24, 53);
       },
     });
-    return { blob: doc.output('blob'), nome: `Programação do carrinho - ${titulo}.pdf` };
+    return { blob: doc.output('blob'), nome: `Programação do carrinho - ${titulo.replaceAll('/', '-')}.pdf` };
   }
 
   /** Confere a programação e gera o PDF; null se não der ou se a pessoa desistir. */
@@ -582,8 +652,10 @@
     e.preventDefault();
     if (acrescentarPessoa($('nome-novo').value)) { $('nome-novo').value = ''; $('filtro').value = ''; desenharPessoas(); }
   };
+  $('periodo').onsubmit = e => { e.preventDefault(); usarPeriodo($('de').value, $('ate').value); };
+  $('mes-inteiro').onclick = () => usarPeriodo('', '');
   $('novo-turno').onclick = () => {
-    estado.turnos.push({ id: R.novoId(), dia: 6, horario: '', local: '', carrinho: '', semanas: 'NENHUMA' });
+    estado.turnos.push({ id: R.novoId(), dia: 6, horario: '', local: '', carrinho: '', semanas: 'TODAS' });
     salvar();
     desenharConfigurar();
     $('turnos').lastElementChild.querySelector('select').focus();

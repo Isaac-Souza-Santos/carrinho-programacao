@@ -29,6 +29,40 @@ mes = R.acertarMes(e, '2027-01');
 assert.deepEqual(mes.linhas.map(l => `${l.data.slice(8)} ${l.horario.slice(0, 5)} ${l.p[0]}`),
   ['01 07:00 ', '06 14:00 NOME B', '08 09:00 ', '15 07:00 ', '22 07:00 ']);
 
+// período e dias
+{
+  const p = estado();
+  p.turnos.push({ id: 'c', dia: 0, horario: '', local: '', carrinho: '', semanas: 'TODAS' }); // sem horário não gera saída
+  const datas = k => R.acertarMes(p, k).linhas.map(l => l.data.slice(5));
+  assert.deepEqual(R.periodo(p, '2027-02'), { de: '2027-02-01', ate: '2027-02-28', inteiro: true });
+  datas('2027-01'); datas('2027-02');
+  R.mudarPeriodo(p, '2027-01', '2027-01-15', '2027-02-10');
+  assert.deepEqual(datas('2027-01'), ['01-15', '01-22', '01-29', '02-03', '02-05', '02-10'], 'passa de um mês para o outro');
+  assert.equal(R.periodo(p, '2027-02').de, '2027-02-11', 'fevereiro começa depois');
+  assert.deepEqual(datas('2027-02'), ['02-12', '02-19', '02-26']);
+  assert.deepEqual(R.lerDados(JSON.parse(JSON.stringify(p))), p, 'período vai junto na cópia');
+  p.meses['2027-02'].linhas[0].p[0] = 'NOME B';
+  assert.match(R.problemaNoPeriodo(p, '2027-01', '2027-01-15', '2027-02-12'), /Fevereiro/);
+  assert.match(R.problemaNoPeriodo(p, '2027-01', '2027-01-15', '2027-01-10'), /depois/);
+  assert.match(R.problemaNoPeriodo(p, '2027-01', '2027-03-01', '2027-03-10'), /Janeiro/);
+  assert.match(R.problemaNoPeriodo(p, '2027-01', '', '2027-03-10'), /duas datas/);
+  assert.equal(R.problemaNoPeriodo(p, '2027-01', '2027-01-15', '2027-02-11'), '');
+  R.mudarPeriodo(p, '2027-01', '', '');
+  assert.equal(datas('2027-01').length, 7);
+  assert.equal(datas('2027-02').length, 6);
+
+  R.tirarDia(p, '2027-01', '2027-01-08');
+  assert.ok(!datas('2027-01').includes('01-08'), 'dia tirado não volta sozinho');
+  assert.equal(R.porDia(p, '2027-01', '2027-01-08'), null);
+  assert.equal(datas('2027-01').length, 7);
+  assert.equal(R.porDia(p, '2027-01', '2027-01-10').data, '2027-01-10', 'dia sem horário cadastrado: saída em branco');
+  assert.ok(datas('2027-01').includes('01-10'));
+  const movida = p.meses['2027-01'].linhas[0]; // 1/jan levada para o dia 11
+  Object.assign(movida, { data: '2027-01-11', editada: true });
+  R.tirarDia(p, '2027-01', '2027-01-11');
+  assert.ok(!datas('2027-01').includes('01-01'), 'saída movida e tirada não renasce no dia de origem');
+}
+
 // listas e busca
 e = estado();
 const sexta = R.acertarMes(e, '2027-01').linhas[0];

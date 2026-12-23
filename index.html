@@ -61,6 +61,17 @@
     </section>
 
     <section id="configurar" hidden>
+      <h2 id="titulo-periodo">Período e dias</h2>
+      <p>Escolha de que dia até que dia vai esta programação. Vale só para o mês que está no topo da página.</p>
+      <form id="periodo" class="acoes" novalidate>
+        <label>De <input type="date" id="de"></label>
+        <label>Até <input type="date" id="ate"></label>
+        <button type="submit" class="principal">Usar este período</button>
+        <button type="button" id="mes-inteiro">Mês inteiro</button>
+      </form>
+      <p>Toque num dia para tirar ou pôr. Em azul estão os dias com saída.</p>
+      <div id="dias"></div>
+
       <h2>Pessoas</h2>
       <p>Marque quem pode em cada horário. A mudança aparece na hora nas listas da aba Montar.</p>
       <div class="barra">
@@ -72,10 +83,10 @@
       </div>
       <div class="rolagem"><table id="pessoas"></table></div>
 
-      <h2>Horários de saída</h2>
-      <p>Mudar um horário atualiza o mês atual e os próximos. Saída que já tem gente escalada nunca é apagada.</p>
+      <h2>Dias da semana e horários</h2>
+      <p>Valem para todos os meses. Mudar um horário atualiza o mês atual e os próximos. Saída que já tem gente escalada nunca é apagada.</p>
       <div id="turnos"></div>
-      <button type="button" id="novo-turno">Acrescentar horário</button>
+      <button type="button" id="novo-turno">Acrescentar dia e horário</button>
 
       <h2>Seus dados</h2>
       <p>Tudo fica salvo só neste navegador. Baixe uma cópia de vez em quando, e use o mesmo arquivo para abrir em outro aparelho.</p>
