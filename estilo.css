@@ -68,8 +68,9 @@ input, select { width: 100%; padding: 8px 10px; }
 .funcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px 8px; }
 .funcao { display: grid; gap: 4px; align-content: start; }
 .funcao > span { font-size: 13px; line-height: 1.3; color: var(--suave); }
+#mec-escolha-dias { align-items: center; margin-bottom: 14px; color: var(--suave); }
 .assunto { display: flex; gap: 8px; margin-top: 20px; }
-.assunto button[aria-pressed=true] { background: var(--azul); border-color: var(--azul); color: #fff; }
+.assunto button[aria-pressed=true], #mec-escolha-dias button[aria-pressed=true] { background: var(--azul); border-color: var(--azul); color: #fff; }
 #mec-dias label { flex: 1 1 180px; max-width: 260px; font-size: 14px; color: var(--suave); }
 #mec-dias select { font-size: 16px; }
 #nova-funcao { margin-top: 12px; }

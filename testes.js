@@ -82,7 +82,26 @@ assert.deepEqual(mes.linhas.map(l => `${l.data.slice(8)} ${l.horario.slice(0, 5)
   assert.deepEqual(R.repetidosNoDia(mec, domingo).map(x => x.nome), ['NOMÉ B'], 'aviso no lugar do leitor');
   assert.deepEqual(R.repetidosNoDia(mec, quinta), []);
 
-  mec.dias.meio = 3;
+  // quarta e sábado a partir de janeiro: quem já estava designado vai junto e novembro não muda
+  const jan = R.periodoDasDesignacoes(mec, '2027-01');
+  R.acertarReunioes(mec, jan);
+  const datasDe = p => { R.acertarReunioes(mec, p); return R.reunioesEntre(mec, p).map(r => r.data); };
+  const antes = datasDe(nov);
+  const em = d => mec.reunioes.find(r => r.data === d);
+  em('2027-01-07').p = { palco: ['NOME A'] };
+  em('2027-01-10').p = { leitor: ['NOME B'] };
+  R.mudarDias(mec, jan.de, 3, 6);
+  assert.ok(datasDe(jan).every(d => [3, 6].includes(R.diaDaSemana(d))));
+  assert.equal(new Set(datasDe(jan)).size, datasDe(jan).length, 'um dia não repete');
+  assert.deepEqual([em('2027-01-06').p, em('2027-01-09').p], [{ palco: ['NOME A'] }, { leitor: ['NOME B'] }]);
+  assert.equal(R.funcoesDaReuniao(mec, em('2027-01-09')).length, 8, 'sábado tem presidente e leitor');
+  assert.deepEqual(datasDe(nov), antes, 'novembro e dezembro continuam na quinta e domingo');
+  R.mudarDias(mec, jan.de, 4, 0);
+  assert.equal(mec.dias.length, 1, 'voltar atrás não deixa sobra');
+  assert.deepEqual(em('2027-01-10').p, { leitor: ['NOME B'] });
+  assert.deepEqual(R.lerDados({ turnos: [], pessoas: [], mec: { dias: { meio: 2, fim: 6 } } }).mec.dias, [{ desde: '', meio: 2, fim: 6 }], 'cópia antiga');
+
+  R.mudarDias(mec, nov.de, 3, 0);
   R.acertarReunioes(mec, nov);
   assert.ok(R.reunioesEntre(mec, nov).every(r => [0, 3].includes(R.diaDaSemana(r.data))), 'dia de reunião mudou');
   lista = R.reunioesEntre(mec, nov);

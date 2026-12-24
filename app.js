@@ -476,7 +476,42 @@
     return `${a.mes}${a.ano === b.ano ? '' : ` ${a.ano}`} ${estado.mec.meses === 2 ? 'e' : 'a'} ${b.mes} ${b.ano}`;
   }
 
+  const nomeDosDias = ({ meio, fim }) => {
+    const nomes = [meio, fim].filter(d => d >= 0).map(d => ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][d]).join(' e ');
+    return nomes ? nomes[0].toUpperCase() + nomes.slice(1) : 'Nenhum dia';
+  };
+
+  /** Troca os dias do período aberto em diante; os períodos anteriores ficam como estavam. */
+  async function trocarDias(meio, fim) {
+    const mec = estado.mec;
+    const { de } = periodoMec();
+    const n = R.reunioesQueMudam(mec, de, meio, fim).length;
+    if (!n || await perguntar(`${n === 1 ? '1 reunião já preenchida passa' : `${n} reuniões já preenchidas passam`} para ${nomeDosDias({ meio, fim }).toLowerCase()} da mesma semana, com os mesmos nomes.`, 'Mudar os dias')) {
+      R.mudarDias(mec, de, meio, fim);
+      R.acertarReunioes(mec, periodoMec());
+      salvar();
+      avisar(`${nomeDosDias({ meio, fim })} a partir de ${R.rotuloData(de).split(' ')[0]} ${de.slice(0, 4)}.`);
+    }
+    desenhar();
+  }
+
+  function desenharEscolhaDeDias() {
+    const { de, ate } = periodoMec();
+    const atual = R.diasEm(estado.mec, de);
+    const opcoes = [{ meio: 4, fim: 0 }, { meio: 3, fim: 6 }];
+    if (!opcoes.some(o => o.meio === atual.meio && o.fim === atual.fim)) opcoes.push(atual);
+    const troca = estado.mec.dias.find(d => d.desde > de && d.desde <= ate);
+    $('mec-escolha-dias').replaceChildren(
+      el('span', { textContent: `Reuniões a partir de ${R.rotuloData(de).split(' ')[0]}:` }),
+      ...opcoes.map(o => {
+        const usa = o.meio === atual.meio && o.fim === atual.fim;
+        return el('button', { type: 'button', 'aria-pressed': String(usa), textContent: nomeDosDias(o), onclick: () => usa || trocarDias(o.meio, o.fim) });
+      }),
+      troca ? el('span', { textContent: `Depois, a partir de ${R.rotuloData(troca.desde).split(' ')[0]}: ${nomeDosDias(troca).toLowerCase()}.` }) : '');
+  }
+
   function desenharMec() {
+    desenharEscolhaDeDias();
     R.acertarReunioes(estado.mec, periodoMec());
     salvar();
     $('reunioes').replaceChildren(...reunioesDoPeriodo().map(desenharReuniao));
@@ -590,10 +625,13 @@
     const mec = estado.mec;
     desenharPessoasMec();
     const dia = d => [d, R.DIAS[d]];
-    const mudarDia = campo => v => { mec.dias[campo] = Number(v); R.acertarReunioes(mec, periodoMec()); salvar(); };
+    const { de } = periodoMec();
+    const dias = R.diasEm(mec, de);
+    const mudarDia = campo => v => { const novo = { ...dias, [campo]: Number(v) }; trocarDias(novo.meio, novo.fim); };
+    $('mec-dias-texto').textContent = `A mudança vale a partir de ${R.rotuloData(de).split(' ')[0]} ${de.slice(0, 4)}, o começo do período que está no topo da página. Os períodos anteriores não mudam.`;
     $('mec-dias').replaceChildren(
-      escolha('Meio de semana', mec.dias.meio, [...[1, 2, 3, 4, 5].map(dia), [-1, 'Nenhum']], mudarDia('meio')),
-      escolha('Fim de semana', mec.dias.fim, [...[6, 0].map(dia), [-1, 'Nenhum']], mudarDia('fim')),
+      escolha('Meio de semana', dias.meio, [...[1, 2, 3, 4, 5].map(dia), [-1, 'Nenhum']], mudarDia('meio')),
+      escolha('Fim de semana', dias.fim, [...[6, 0].map(dia), [-1, 'Nenhum']], mudarDia('fim')),
       escolha('Meses em cada programação', mec.meses, [[1, '1 mês'], [2, '2 meses'], [3, '3 meses']], v => { mec.meses = Number(v); salvar(); }));
     $('mec-funcoes').replaceChildren(...mec.funcoes.map(f => el('div', { className: 'cartao funcao-config' },
       el('label', {}, 'Função', el('input', { value: f.nome, maxLength: 40, onchange: e => { f.nome = e.target.value.trim(); salvar(); desenharPessoasMec(); } })),

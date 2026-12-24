@@ -215,10 +215,40 @@ const Regras = (() => {
   const reunioesEntre = (mec, { de, ate }) => mec.reunioes.filter(r => !r.data || (r.data >= de && r.data <= ate))
     .sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
 
+  const temNome = r => Object.values(r.p).flat().some(Boolean);
+
+  /** Dias de reunião que valem naquela data. mec.dias: [{desde, meio, fim}] em ordem. */
+  const diasEm = (mec, data) => mec.dias.filter(d => d.desde <= data).at(-1);
+
+  /** Reuniões já usadas que mudam de dia se os dias forem trocados: [{reuniao, data}]. */
+  function reunioesQueMudam(mec, de, meio, fim) {
+    const antes = diasEm(mec, de);
+    const proxima = mec.dias.find(d => d.desde > de)?.desde ?? '9';
+    const naSemana = dia => (dia + 6) % 7; // segunda = 0
+    return mec.reunioes.filter(r => r.data >= de && r.data < proxima && !r.manual && (r.nota || temNome(r))).flatMap(r => {
+      const dia = diaDaSemana(r.data);
+      const novo = dia === antes.meio ? meio : dia === antes.fim ? fim : dia;
+      const data = novo < 0 ? r.data : somarDias(r.data, naSemana(novo) - naSemana(dia));
+      return data !== r.data && data >= de && data < proxima ? [{ reuniao: r, data }] : [];
+    });
+  }
+
+  /** Troca os dias de reunião a partir de uma data; quem já estava designado vai junto, na mesma semana. */
+  function mudarDias(mec, de, meio, fim) {
+    const mudam = reunioesQueMudam(mec, de, meio, fim);
+    mec.dias = [...mec.dias.filter(d => d.desde !== de), { desde: de, meio, fim }]
+      .sort((a, b) => a.desde.localeCompare(b.desde))
+      .filter((d, i, todos) => !i || d.meio !== todos[i - 1].meio || d.fim !== todos[i - 1].fim);
+    const destinos = new Set(mudam.map(m => m.data));
+    mec.reunioes = mec.reunioes.filter(r => !destinos.has(r.data) || r.nota || r.manual || temNome(r));
+    for (const { reuniao, data } of mudam) reuniao.data = data;
+    mec.semDias = mec.semDias.filter(d => !destinos.has(d));
+  }
+
   /** Cria as reuniões que faltam no período e tira as vazias que não valem mais. */
   function acertarReunioes(mec, { de, ate }) {
-    const prevista = d => [mec.dias.meio, mec.dias.fim].includes(diaDaSemana(d)) && !mec.semDias.includes(d);
-    const usada = r => r.manual || r.nota || Object.values(r.p).flat().some(Boolean);
+    const prevista = d => { const { meio, fim } = diasEm(mec, d); return [meio, fim].includes(diaDaSemana(d)) && !mec.semDias.includes(d); };
+    const usada = r => r.manual || r.nota || temNome(r);
     mec.reunioes = mec.reunioes.filter(r => usada(r) || r.data < de || r.data > ate || prevista(r.data));
     const tem = new Set(mec.reunioes.map(r => r.data));
     for (const data of diasEntre(de, ate)) {
@@ -236,7 +266,7 @@ const Regras = (() => {
     if (reuniao.data && !mec.semDias.includes(reuniao.data)) mec.semDias.push(reuniao.data);
     mec.semDias = mec.semDias.filter(d => d !== data);
     // a reunião vazia que já estava nesse dia dá lugar a esta
-    mec.reunioes = mec.reunioes.filter(r => r === reuniao || r.data !== data || r.nota || Object.values(r.p).flat().some(Boolean));
+    mec.reunioes = mec.reunioes.filter(r => r === reuniao || r.data !== data || r.nota || temNome(r));
     Object.assign(reuniao, { data, manual: true });
   }
 
@@ -271,6 +301,11 @@ const Regras = (() => {
       vagas: [1, 2, 3].includes(f.vagas) ? f.vagas : 1,
       quando: ['todas', 'meio', 'fim'].includes(f.quando) ? f.quando : 'todas',
     }));
+    // cópias antigas guardavam um dia só: { meio, fim }
+    const dias = (Array.isArray(b.dias) ? lista(b.dias) : [b.dias ?? {}])
+      .map(d => ({ desde: data(d.desde), meio: dia(d.meio, 4), fim: dia(d.fim, 0) }))
+      .sort((x, y) => x.desde.localeCompare(y.desde));
+    if (dias[0]?.desde !== '') dias.unshift({ desde: '', meio: 4, fim: 0 });
     const vistos = new Set();
     const pessoas = [];
     for (const p of lista(b.pessoas)) {
@@ -281,8 +316,7 @@ const Regras = (() => {
     }
     return {
       meses: [1, 2, 3].includes(b.meses) ? b.meses : 2,
-      dias: { meio: dia(b.dias?.meio, 4), fim: dia(b.dias?.fim, 0) },
-      funcoes, pessoas, semDias: lista(b.semDias).map(data).filter(Boolean),
+      dias, funcoes, pessoas, semDias: lista(b.semDias).map(data).filter(Boolean),
       reunioes: lista(b.reunioes).map(r => ({
         id: texto(r.id, 20) || novoId(), data: data(r.data), nota: texto(r.nota, 60), manual: Boolean(r.manual),
         p: Object.fromEntries(funcoes.filter(f => Array.isArray(r.p?.[f.id]))
@@ -334,6 +368,6 @@ const Regras = (() => {
   return { DIAS, MESES, novoId, semAcento, limparNome, chaveMes, diaDaSemana, ordemAlfabetica, rotuloData,
     periodo, diasEntre, problemaNoPeriodo, mudarPeriodo, tirarDia, porDia, temGente, ordenar, acertarMes, separarPessoas, buscar, conflitos, lerDados,
     somarDias, mesVizinho, tipoDeReuniao, funcoesDaReuniao, nomesNaFuncao, designados, periodoDasDesignacoes, reunioesEntre,
-    acertarReunioes, tirarReuniao, mudarDataDaReuniao, funcoesNoDia, repetidosNoDia };
+    diasEm, reunioesQueMudam, mudarDias, acertarReunioes, tirarReuniao, mudarDataDaReuniao, funcoesNoDia, repetidosNoDia };
 })();
 if (typeof module !== 'undefined') module.exports = Regras;
