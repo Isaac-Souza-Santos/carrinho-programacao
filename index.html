@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
-  <title>Programação do carrinho</title>
+  <title>Carrinho e designações</title>
   <link rel="icon" href="icone.svg" type="image/svg+xml">
   <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
   <header>
     <div class="miolo topo">
-      <h1>Testemunho público com carrinho</h1>
+      <h1 id="titulo">Testemunho público com carrinho</h1>
       <div class="mes" id="barra-mes">
         <button type="button" id="mes-anterior" aria-label="Mês anterior">‹</button>
         <select id="mes" aria-label="Mês"></select>
@@ -21,7 +21,8 @@
       </div>
     </div>
     <nav class="miolo" id="abas">
-      <button type="button" data-aba="montar">Montar</button>
+      <button type="button" data-aba="montar">Carrinho</button>
+      <button type="button" data-aba="mec">Designações</button>
       <button type="button" data-aba="configurar">Configurar</button>
     </nav>
   </header>
@@ -60,7 +61,25 @@
       <div id="linhas"></div>
     </section>
 
+    <section id="mec" hidden>
+      <div class="barra">
+        <p id="mec-resumo" role="status"></p>
+        <div class="acoes">
+          <button type="button" id="nova-reuniao">Acrescentar reunião</button>
+          <button type="button" id="mec-pdf">Gerar PDF</button>
+          <button type="button" class="principal" id="mec-whatsapp">Enviar pelo WhatsApp</button>
+        </div>
+      </div>
+      <div id="reunioes"></div>
+      <datalist id="avisos-prontos"><option value="VISITA DO SUPERINTENDENTE"></option></datalist>
+    </section>
+
     <section id="configurar" hidden>
+      <div class="assunto" id="assunto" role="group" aria-label="O que configurar">
+        <button type="button" data-assunto="carrinho">Carrinho</button>
+        <button type="button" data-assunto="mec">Designações</button>
+      </div>
+      <div id="config-carrinho">
       <h2 id="titulo-periodo">Período e dias</h2>
       <p>Escolha de que dia até que dia vai esta programação. Vale só para o mês que está no topo da página.</p>
       <form id="periodo" class="acoes" novalidate>
@@ -73,7 +92,7 @@
       <div id="dias"></div>
 
       <h2>Pessoas</h2>
-      <p>Marque quem pode em cada horário. A mudança aparece na hora nas listas da aba Montar.</p>
+      <p>Marque quem pode em cada horário. A mudança aparece na hora nas listas da aba Carrinho.</p>
       <div class="barra">
         <input id="filtro" type="search" placeholder="Buscar pessoa" aria-label="Buscar pessoa">
         <form id="nova-pessoa" class="acoes">
@@ -87,6 +106,28 @@
       <p>Valem para todos os meses. Mudar um horário atualiza o mês atual e os próximos. Saída que já tem gente escalada nunca é apagada.</p>
       <div id="turnos"></div>
       <button type="button" id="novo-turno">Acrescentar dia e horário</button>
+
+      </div>
+      <div id="config-mec">
+        <h2>Pessoas das designações</h2>
+        <p>Marque quem pode em cada função. Esta lista é separada da lista do carrinho.</p>
+        <div class="barra">
+          <input id="mec-filtro" type="search" placeholder="Buscar pessoa" aria-label="Buscar pessoa das designações">
+          <form id="mec-nova-pessoa" class="acoes">
+            <input id="mec-nome-novo" placeholder="Nome novo" aria-label="Nome novo nas designações" autocomplete="off">
+            <button type="submit">Acrescentar pessoa</button>
+          </form>
+        </div>
+        <div class="rolagem"><table id="mec-pessoas"></table></div>
+
+        <h2>Dias de reunião</h2>
+        <p>Mudar o dia atualiza as reuniões do período aberto. Reunião que já tem gente designada nunca é apagada.</p>
+        <div class="acoes" id="mec-dias"></div>
+
+        <h2>Funções</h2>
+        <div id="mec-funcoes"></div>
+        <button type="button" id="nova-funcao">Acrescentar função</button>
+      </div>
 
       <h2>Seus dados</h2>
       <p>Tudo fica salvo só neste navegador. Baixe uma cópia de vez em quando, e use o mesmo arquivo para abrir em outro aparelho.</p>

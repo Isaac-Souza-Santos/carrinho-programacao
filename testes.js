@@ -63,6 +63,37 @@ assert.deepEqual(mes.linhas.map(l => `${l.data.slice(8)} ${l.horario.slice(0, 5)
   assert.ok(!datas('2027-01').includes('01-01'), 'saída movida e tirada não renasce no dia de origem');
 }
 
+// designações mecânicas
+{
+  const { mec } = R.lerDados({ turnos: [], pessoas: [] });
+  const nov = R.periodoDasDesignacoes(mec, '2026-11');
+  assert.deepEqual(nov, { de: '2026-11-01', ate: '2026-12-31' });
+  R.acertarReunioes(mec, nov);
+  R.acertarReunioes(mec, nov);
+  let lista = R.reunioesEntre(mec, nov);
+  assert.equal(lista.length, 18, 'domingos e quintas, sem duplicar');
+  const [domingo, quinta] = lista;
+  assert.equal(R.funcoesDaReuniao(mec, domingo).length, 8);
+  assert.equal(R.funcoesDaReuniao(mec, quinta).length, 6, 'quinta não tem presidente nem leitor');
+  domingo.p = { leitor: ['NOME A'], microfone: ['NOME B', 'NOMÉ B'], palco: ['NOME A'] };
+  assert.deepEqual(R.repetidosNoDia(mec, domingo).map(x => x.funcoes),
+    [['Leitor', 'Palco'], ['Microfone volante', 'Microfone volante']], 'alerta em funções diferentes e na mesma');
+  domingo.nota = 'VISITA';
+  assert.deepEqual(R.repetidosNoDia(mec, domingo).map(x => x.nome), ['NOMÉ B'], 'aviso no lugar do leitor');
+  assert.deepEqual(R.repetidosNoDia(mec, quinta), []);
+
+  mec.dias.meio = 3;
+  R.acertarReunioes(mec, nov);
+  assert.ok(R.reunioesEntre(mec, nov).every(r => [0, 3].includes(R.diaDaSemana(r.data))), 'dia de reunião mudou');
+  lista = R.reunioesEntre(mec, nov);
+  R.tirarReuniao(mec, lista[1]);
+  R.mudarDataDaReuniao(mec, lista[2], '2026-11-10');
+  R.acertarReunioes(mec, nov);
+  const datas = R.reunioesEntre(mec, nov).map(r => r.data);
+  assert.ok(!datas.includes(lista[1].data) && !datas.includes('2026-11-08') && datas.includes('2026-11-10'), 'apagada e mudada não voltam');
+  assert.deepEqual(R.lerDados(JSON.parse(JSON.stringify({ turnos: [], pessoas: [], mec }))).mec, mec);
+}
+
 // listas e busca
 e = estado();
 const sexta = R.acertarMes(e, '2027-01').linhas[0];

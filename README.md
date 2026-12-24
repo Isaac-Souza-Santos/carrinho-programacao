@@ -18,6 +18,8 @@ senha vai no fim do link (`#chave=…`), parte que o navegador não manda ao
 servidor. O link fica em `link-secreto.txt`, fora do git. As versões antigas
 ficam no histórico: trocar o link não protege o que já foi publicado antes.
 
+A aba Designações usa os mesmos dados (`mec`): funções, pessoas e reuniões por data.
+
 ## Arquivos
 
 - `index.html`, `estilo.css`, `app.js`: telas

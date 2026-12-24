@@ -25,7 +25,8 @@
   // depois do dia 15 o normal é já estar montando o mês seguinte
   const inicial = new Date(hoje.getFullYear(), hoje.getMonth() + (hoje.getDate() > 15 ? 1 : 0), 1);
   let chave = R.chaveMes(inicial.getFullYear(), inicial.getMonth() + 1);
-  let aba = 'montar';
+  let aba = 'montar'; // montar (carrinho), mec (designações) ou configurar
+  let assunto = 'carrinho'; // o que a aba Configurar mostra: carrinho ou mec
   let abertas = new Set(); // saídas com os detalhes abertos para edição
   let cofre = null; // dados embaralhados publicados no site, se houver
   let pedindoSenha = false;
@@ -76,13 +77,13 @@
    * Campo que abre uma lista e filtra enquanto se digita.
    * grupos(): [{titulo, nomes}]; escolher(valor); novo: aceita criar pessoa.
    */
-  function seletor({ valor, rotulo, grupos, escolher, detalhe = () => '', criar = null, maiusculo = true }) {
+  function seletor({ valor, rotulo, dica = rotulo, grupos, escolher, detalhe = () => '', criar = null, maiusculo = true }) {
     const id = `lista-${++contador}`;
     let opcoes = [];
     let ativa = -1;
     const campo = el('input', { type: 'text', value: valor, autocomplete: 'off', spellcheck: false,
       role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id, 'aria-autocomplete': 'list',
-      'aria-label': rotulo, placeholder: rotulo });
+      'aria-label': rotulo, placeholder: dica });
     const lista = el('ul', { id, role: 'listbox', hidden: true, 'aria-label': rotulo });
     const caixa = el('div', { className: 'seletor' }, campo, lista);
     const arrumar = t => maiusculo ? R.limparNome(t) : t.trim();
@@ -273,64 +274,77 @@
 
   // ------------------------------------------------------------ configurar
 
-  function acrescentarPessoa(bruto, linha = null) {
+  /** Inclui numa das listas (carrinho ou designações), sem repetir nome. */
+  function incluirPessoa(lista, bruto, resto) {
     const nome = R.limparNome(bruto);
     if (!nome) return false;
-    if (estado.pessoas.some(p => R.semAcento(p.nome) === R.semAcento(nome))) {
+    if (lista.some(p => R.semAcento(p.nome) === R.semAcento(nome))) {
       avisar(`${nome} já está na lista.`);
       return false;
     }
-    // criada a partir de uma saída: já fica marcada para aquele horário
-    const pode = linha?.data ? estado.turnos.filter(t => t.dia === R.diaDaSemana(linha.data)
-      && t.horario === linha.horario && t.local === linha.local).map(t => t.id) : [];
-    estado.pessoas.push({ nome, nota: '', pode });
-    estado.pessoas.sort((a, b) => R.ordemAlfabetica(a.nome, b.nome));
+    lista.push({ nome, ...resto });
+    lista.sort((a, b) => R.ordemAlfabetica(a.nome, b.nome));
     salvar();
     avisar(`${nome} entrou na lista de pessoas.`);
     return true;
   }
 
-  function trocarNome(pessoa, campo) {
+  function acrescentarPessoa(bruto, linha = null) {
+    // criada a partir de uma saída: já fica marcada para aquele horário
+    const pode = linha?.data ? estado.turnos.filter(t => t.dia === R.diaDaSemana(linha.data)
+      && t.horario === linha.horario && t.local === linha.local).map(t => t.id) : [];
+    return incluirPessoa(estado.pessoas, bruto, { nota: '', pode });
+  }
+
+  function trocarNome(lista, pessoa, campo, trocarNaProgramacao) {
     const nome = R.limparNome(campo.value);
-    const repetido = estado.pessoas.some(p => p !== pessoa && R.semAcento(p.nome) === R.semAcento(nome));
+    const repetido = lista.some(p => p !== pessoa && R.semAcento(p.nome) === R.semAcento(nome));
     if (!nome || repetido) {
       avisar(repetido ? `${nome} já está na lista.` : 'O nome não pode ficar vazio. Para tirar a pessoa, use Tirar.');
       campo.value = pessoa.nome;
       return;
     }
-    for (const mes of Object.values(estado.meses)) {
-      for (const l of mes.linhas) l.p = l.p.map(n => n === pessoa.nome ? nome : n);
-    }
+    trocarNaProgramacao(n => n === pessoa.nome ? nome : n);
     pessoa.nome = nome;
     campo.value = nome;
     salvar();
   }
 
-  function desenharPessoas() {
-    const ordem = [...estado.turnos].sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7));
-    const cabeca = el('tr', {}, el('th', { textContent: 'Nome' }),
-      ...ordem.map(t => el('th', { className: 'turno' }, R.DIAS[t.dia].slice(0, 3),
-        el('small', { textContent: t.horario.slice(0, 5) }), el('small', { textContent: t.local }))),
-      el('th', { textContent: 'Observação' }), el('th', {}));
-    const filtro = $('filtro').value;
-    const nomes = new Set(R.buscar(estado.pessoas.map(p => p.nome), filtro));
-    const linhas = estado.pessoas.filter(p => nomes.has(p.nome)).map(p => el('tr', {},
-      el('th', { scope: 'row' }, el('input', { value: p.nome, 'aria-label': `Nome de ${p.nome}`, onchange: e => trocarNome(p, e.target) })),
-      ...ordem.map(t => el('td', { className: 'turno' }, el('label', {}, el('input', { type: 'checkbox', checked: p.pode.includes(t.id),
-        'aria-label': `${p.nome}: ${R.DIAS[t.dia]} ${t.horario} ${t.local}`,
-        onchange: e => { p.pode = e.target.checked ? [...p.pode, t.id] : p.pode.filter(id => id !== t.id); salvar(); } })))),
-      el('td', {}, el('input', { className: 'nota', value: p.nota, 'aria-label': `Observação de ${p.nome}`,
+  /** Tabela de pessoas × colunas marcáveis. colunas: [{id, cabeca, descricao}]. */
+  function tabelaDePessoas({ tabela, filtro, lista, colunas, comNota, trocarNaProgramacao, redesenhar }) {
+    const nomes = new Set(R.buscar(lista.map(p => p.nome), filtro));
+    const linhas = lista.filter(p => nomes.has(p.nome)).map(p => el('tr', {},
+      el('th', { scope: 'row' }, el('input', { value: p.nome, 'aria-label': `Nome de ${p.nome}`,
+        onchange: e => trocarNome(lista, p, e.target, trocarNaProgramacao) })),
+      ...colunas.map(c => el('td', { className: 'turno' }, el('label', {}, el('input', { type: 'checkbox', checked: p.pode.includes(c.id),
+        'aria-label': `${p.nome}: ${c.descricao}`,
+        onchange: e => { p.pode = e.target.checked ? [...p.pode, c.id] : p.pode.filter(id => id !== c.id); salvar(); } })))),
+      comNota && el('td', {}, el('input', { className: 'nota', value: p.nota, 'aria-label': `Observação de ${p.nome}`,
         onchange: e => { p.nota = e.target.value.trim(); salvar(); } })),
       el('td', {}, el('button', { type: 'button', className: 'discreto', textContent: 'Tirar', 'aria-label': `Tirar ${p.nome}`,
         onclick: async () => {
           if (!await perguntar(`Tirar ${p.nome} da lista? Onde já está na programação, o nome continua.`, 'Tirar')) return;
-          estado.pessoas = estado.pessoas.filter(x => x !== p);
+          lista.splice(lista.indexOf(p), 1);
           salvar();
-          desenharPessoas();
+          redesenhar();
         } }))));
-    const vazio = el('tr', {}, el('td', { colSpan: ordem.length + 3,
+    const vazio = el('tr', {}, el('td', { colSpan: colunas.length + 3,
       textContent: filtro ? 'Ninguém com esse nome.' : 'Nenhuma pessoa ainda. Acrescente a primeira acima.' }));
-    $('pessoas').replaceChildren(el('thead', {}, cabeca), el('tbody', {}, ...(linhas.length ? linhas : [vazio])));
+    tabela.replaceChildren(el('thead', {}, el('tr', {}, el('th', { textContent: 'Nome' }),
+      ...colunas.map(c => el('th', { className: 'turno' }, ...c.cabeca)),
+      comNota && el('th', { textContent: 'Observação' }), el('th', {}))),
+    el('tbody', {}, ...(linhas.length ? linhas : [vazio])));
+  }
+
+  function desenharPessoas() {
+    const ordem = [...estado.turnos].sort((a, b) => ((a.dia + 6) % 7) - ((b.dia + 6) % 7));
+    tabelaDePessoas({ tabela: $('pessoas'), filtro: $('filtro').value, lista: estado.pessoas, comNota: true,
+      colunas: ordem.map(t => ({ id: t.id, descricao: `${R.DIAS[t.dia]} ${t.horario} ${t.local}`,
+        cabeca: [R.DIAS[t.dia].slice(0, 3), el('small', { textContent: t.horario.slice(0, 5) }), el('small', { textContent: t.local })] })),
+      trocarNaProgramacao: troca => {
+        for (const mes of Object.values(estado.meses)) for (const l of mes.linhas) l.p = l.p.map(troca);
+      },
+      redesenhar: desenharPessoas });
   }
 
   function acertarMeses() {
@@ -404,7 +418,7 @@
     const nova = R.porDia(estado, chave, data);
     if (nova) {
       abertas.add(nova.id);
-      avisar(`${R.rotuloData(data)} entrou sem horário. Complete o horário e o local na aba Montar.`);
+      avisar(`${R.rotuloData(data)} entrou sem horário. Complete o horário e o local na aba Carrinho.`);
     }
     mudouPeriodo(data);
   }
@@ -433,7 +447,234 @@
     return `${curta(p.de)}${a === b ? '' : ` ${a}`} a ${curta(p.ate)} ${b}`;
   }
 
-  function desenharConfigurar() { desenharPeriodo(); desenharPessoas(); desenharTurnos(); }
+  function desenharConfigurar() {
+    for (const b of $('assunto').children) b.setAttribute('aria-pressed', String(b.dataset.assunto === assunto));
+    $('config-carrinho').hidden = assunto !== 'carrinho';
+    $('config-mec').hidden = assunto !== 'mec';
+    if (assunto === 'mec') return desenharConfigurarMec();
+    desenharPeriodo();
+    desenharPessoas();
+    desenharTurnos();
+  }
+
+  // ------------------------------------------------- designações mecânicas
+
+  const periodoMec = () => R.periodoDasDesignacoes(estado.mec, chave);
+  const reunioesDoPeriodo = () => R.reunioesEntre(estado.mec, periodoMec());
+
+  function contagemMec() {
+    const total = new Map();
+    for (const r of reunioesDoPeriodo()) for (const n of R.designados(estado.mec, r)) total.set(n, (total.get(n) ?? 0) + 1);
+    return total;
+  }
+
+  /** "Novembro e Dezembro 2026" */
+  function nomeDoPeriodoMec() {
+    const { de, ate } = periodoMec();
+    const [a, b] = [de, ate].map(d => ({ mes: R.MESES[Number(d.slice(5, 7)) - 1], ano: d.slice(0, 4) }));
+    if (estado.mec.meses === 1) return `${a.mes} ${a.ano}`;
+    return `${a.mes}${a.ano === b.ano ? '' : ` ${a.ano}`} ${estado.mec.meses === 2 ? 'e' : 'a'} ${b.mes} ${b.ano}`;
+  }
+
+  function desenharMec() {
+    R.acertarReunioes(estado.mec, periodoMec());
+    salvar();
+    $('reunioes').replaceChildren(...reunioesDoPeriodo().map(desenharReuniao));
+    atualizarAvisosMec();
+  }
+
+  /** "ANA: 2 designações no mesmo dia (Palco e Leitor)" */
+  const textoRepetido = ({ nome, funcoes }) => {
+    const vezes = [...new Set(funcoes)].map(f => { const n = funcoes.filter(x => x === f).length; return n > 1 ? `${f} ${n}×` : f; });
+    return `${nome}: ${funcoes.length} designações no mesmo dia (${vezes.join(' e ')}).`;
+  };
+
+  function desenharReuniao(r) {
+    const mec = estado.mec;
+    const aberta = abertas.has(r.id);
+    const campos = R.funcoesDaReuniao(mec, r).map(f => el('div', { className: 'funcao' },
+      el('span', { textContent: f.nome }),
+      ...R.nomesNaFuncao(r, f).map((valor, i) => seletor({
+        valor,
+        rotulo: f.vagas > 1 ? `${f.nome} ${i + 1}` : f.nome,
+        dica: 'Escolher',
+        grupos: () => {
+          const ocupados = R.funcoesNoDia(mec, r);
+          const ocupada = p => ocupados.has(R.semAcento(p.nome));
+          const nomes = filtro => mec.pessoas.filter(filtro).map(p => p.nome);
+          const podem = nomes(p => !ocupada(p) && p.pode.includes(f.id));
+          return [{ titulo: 'Podem nesta função', nomes: podem },
+            { titulo: podem.length ? 'Outros' : '', nomes: nomes(p => !ocupada(p) && !p.pode.includes(f.id)) },
+            { titulo: 'Já designados neste dia', nomes: nomes(ocupada) }];
+        },
+        detalhe: n => {
+          const jaFaz = R.funcoesNoDia(mec, r).get(R.semAcento(n));
+          const c = contagemMec().get(n);
+          return jaFaz ? jaFaz.funcoes.join(', ') : c ? `${c}× no período` : '';
+        },
+        escolher: v => {
+          const nomes = R.nomesNaFuncao(r, f);
+          nomes[i] = v;
+          r.p[f.id] = nomes;
+          salvar();
+          atualizarAvisosMec();
+          const repetido = v && R.repetidosNoDia(mec, r).find(x => R.semAcento(x.nome) === R.semAcento(v));
+          if (repetido) avisar(textoRepetido(repetido));
+        },
+        criar: nome => incluirPessoa(mec.pessoas, nome, { pode: [f.id] }),
+      }))));
+    const detalhes = aberta && el('div', { className: 'detalhes' },
+      el('label', {}, 'Data', el('input', { type: 'date', value: r.data, onchange: e => {
+        if (e.target.value && e.target.value < '2020') return; // ano ainda sendo digitado
+        R.mudarDataDaReuniao(mec, r, e.target.value);
+        salvar();
+        desenharMec();
+      } })),
+      el('label', {}, 'Aviso no lugar de presidente e leitor', el('input', { value: r.nota, list: 'avisos-prontos', maxLength: 60,
+        placeholder: 'VISITA DO SUPERINTENDENTE', onchange: e => { r.nota = e.target.value.toUpperCase().trim(); salvar(); desenharMec(); } })),
+      el('button', { type: 'button', className: 'perigo', textContent: 'Apagar reunião', onclick: async () => {
+        const nomes = R.designados(mec, r);
+        if (nomes.length && !await perguntar(`Apagar a reunião de ${R.rotuloData(r.data)}? Já tem gente designada: ${nomes.join(', ')}.`, 'Apagar')) return;
+        R.tirarReuniao(mec, r);
+        salvar();
+        desenharMec();
+      } }));
+    return el('article', { className: `linha reuniao${r.nota ? ' aviso' : r.data && R.tipoDeReuniao(r.data) === 'fim' ? ' faixa' : ''}`, id: `reuniao-${r.id}` },
+      el('div', { className: 'data' }, R.rotuloData(r.data), r.nota && el('small', { textContent: r.nota })),
+      el('div', { className: 'funcoes' }, ...campos),
+      el('button', { type: 'button', className: 'discreto', textContent: aberta ? 'Fechar' : 'Editar',
+        'aria-label': `${aberta ? 'Fechar' : 'Editar'} reunião de ${R.rotuloData(r.data)}`,
+        onclick: () => { aberta ? abertas.delete(r.id) : abertas.add(r.id); desenharMec(); } }),
+      detalhes, el('p', { className: 'conflito', hidden: true }));
+  }
+
+  function atualizarAvisosMec() {
+    const reunioes = reunioesDoPeriodo();
+    for (const r of reunioes) {
+      const p = $(`reuniao-${r.id}`)?.querySelector('.conflito');
+      if (!p) continue;
+      const repetidos = R.repetidosNoDia(estado.mec, r);
+      p.hidden = !repetidos.length;
+      p.textContent = repetidos.map(textoRepetido).join(' ');
+    }
+    const faltam = reunioes.reduce((n, r) => n + R.funcoesDaReuniao(estado.mec, r).flatMap(f => R.nomesNaFuncao(r, f)).filter(x => !x).length, 0);
+    $('mec-resumo').textContent = reunioes.length
+      ? `${nomeDoPeriodoMec()}: ${reunioes.length} reuniões, ${faltam ? `${faltam} ${faltam === 1 ? 'vaga' : 'vagas'} sem nome` : 'tudo preenchido'}`
+      : 'Nenhuma reunião neste período. Escolha os dias de reunião em Configurar.';
+  }
+
+  function novaReuniao() {
+    const r = { id: R.novoId(), data: '', nota: '', manual: true, p: {} };
+    estado.mec.reunioes.push(r);
+    abertas.add(r.id);
+    desenharMec();
+    const no = $(`reuniao-${r.id}`);
+    no.scrollIntoView({ block: 'center' });
+    no.querySelector('input[type=date]').focus();
+  }
+
+  const escolha = (rotulo, valor, opcoes, mudar) => el('label', {}, rotulo,
+    el('select', { onchange: e => mudar(e.target.value) }, ...opcoes.map(([v, texto]) =>
+      el('option', { value: v, textContent: texto, selected: String(v) === String(valor) }))));
+
+  function desenharPessoasMec() {
+    tabelaDePessoas({ tabela: $('mec-pessoas'), filtro: $('mec-filtro').value, lista: estado.mec.pessoas, comNota: false,
+      colunas: estado.mec.funcoes.map(f => ({ id: f.id, descricao: f.nome, cabeca: [f.nome || 'Sem nome'] })),
+      trocarNaProgramacao: troca => {
+        for (const r of estado.mec.reunioes) for (const id of Object.keys(r.p)) r.p[id] = r.p[id].map(troca);
+      },
+      redesenhar: desenharPessoasMec });
+  }
+
+  function desenharConfigurarMec() {
+    const mec = estado.mec;
+    desenharPessoasMec();
+    const dia = d => [d, R.DIAS[d]];
+    const mudarDia = campo => v => { mec.dias[campo] = Number(v); R.acertarReunioes(mec, periodoMec()); salvar(); };
+    $('mec-dias').replaceChildren(
+      escolha('Meio de semana', mec.dias.meio, [...[1, 2, 3, 4, 5].map(dia), [-1, 'Nenhum']], mudarDia('meio')),
+      escolha('Fim de semana', mec.dias.fim, [...[6, 0].map(dia), [-1, 'Nenhum']], mudarDia('fim')),
+      escolha('Meses em cada programação', mec.meses, [[1, '1 mês'], [2, '2 meses'], [3, '3 meses']], v => { mec.meses = Number(v); salvar(); }));
+    $('mec-funcoes').replaceChildren(...mec.funcoes.map(f => el('div', { className: 'cartao funcao-config' },
+      el('label', {}, 'Função', el('input', { value: f.nome, maxLength: 40, onchange: e => { f.nome = e.target.value.trim(); salvar(); desenharPessoasMec(); } })),
+      escolha('Quantas pessoas', f.vagas, [[1, '1'], [2, '2'], [3, '3']], v => { f.vagas = Number(v); salvar(); }),
+      escolha('Em qual reunião', f.quando, [['todas', 'Todas'], ['meio', 'Só meio de semana'], ['fim', 'Só fim de semana']], v => { f.quando = v; salvar(); }),
+      el('button', { type: 'button', className: 'discreto', textContent: 'Tirar', 'aria-label': `Tirar a função ${f.nome}`, onclick: async () => {
+        if (!await perguntar(`Tirar a função ${f.nome}? Quem já está designado nela sai de todas as reuniões, também das antigas.`, 'Tirar')) return;
+        mec.funcoes = mec.funcoes.filter(x => x !== f);
+        for (const p of mec.pessoas) p.pode = p.pode.filter(id => id !== f.id);
+        for (const r of mec.reunioes) delete r.p[f.id];
+        salvar();
+        desenharConfigurarMec();
+      } }))));
+  }
+
+  function pdfDasDesignacoes(reunioes) {
+    const mec = estado.mec;
+    const funcoes = mec.funcoes;
+    const doc = new jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+    const largura = doc.internal.pageSize.getWidth();
+    const titulo = nomeDoPeriodoMec();
+    doc.setProperties({ title: `Designações mecânicas - ${titulo}` });
+    // o aviso ocupa as colunas seguidas que são só do fim de semana (presidente e leitor)
+    const inicio = funcoes.findIndex(f => f.quando === 'fim');
+    let largo = 0;
+    while (inicio >= 0 && funcoes[inicio + largo]?.quando === 'fim') largo++;
+    const semNomes = r => !R.designados(mec, r).length;
+    const mesmoAviso = (a, b) => a && b && a.nota && a.nota === b.nota && !semNomes(a) && !semNomes(b);
+    const corpo = reunioes.map((r, i) => {
+      const fundo = r.nota ? [255, 243, 205] : R.tipoDeReuniao(r.data) === 'fim' ? [230, 236, 245] : [255, 255, 255];
+      const celula = (content, extra = {}) => ({ content, ...extra, styles: { fillColor: fundo, ...extra.styles } });
+      const aviso = extra => celula(r.nota, { ...extra, styles: { textColor: [163, 32, 32] } });
+      const mes = R.MESES[Number(r.data.slice(5, 7)) - 1].slice(0, 3).toUpperCase();
+      const soAviso = r.nota && semNomes(r);
+      const linha = [celula(`${r.data.slice(8)} ${mes}\n${R.DIAS[R.diaDaSemana(r.data)].slice(0, 3)}${r.nota && !largo && !soAviso ? `\n${r.nota}` : ''}`,
+        { styles: { textColor: [0, 0, 38] } })];
+      if (soAviso) return [...linha, aviso({ colSpan: funcoes.length })];
+      const valem = new Set(R.funcoesDaReuniao(mec, r));
+      funcoes.forEach((f, c) => {
+        if (r.nota && largo && c >= inicio && c < inicio + largo) {
+          if (c > inicio || mesmoAviso(reunioes[i - 1], r)) return;
+          let altura = 1;
+          while (mesmoAviso(r, reunioes[i + altura])) altura++;
+          linha.push(aviso({ colSpan: largo, rowSpan: altura }));
+        } else linha.push(celula(valem.has(f) ? R.nomesNaFuncao(r, f).filter(Boolean).join('\n') : ''));
+      });
+      return linha;
+    });
+    doc.autoTable({
+      head: [['DATA', ...funcoes.map(f => f.nome.toUpperCase())]],
+      body: corpo,
+      theme: 'grid',
+      margin: { top: 84, left: 18, right: 18, bottom: 24 },
+      rowPageBreak: 'avoid',
+      styles: { fontSize: 8.5, fontStyle: 'bold', textColor: [0, 0, 0], halign: 'center', valign: 'middle', minCellHeight: 34,
+        cellPadding: { top: 4, bottom: 4, left: 2, right: 2 }, lineColor: [174, 185, 201], lineWidth: 0.5 },
+      headStyles: { fillColor: [74, 109, 167], textColor: [255, 255, 255], fontSize: 7.5 },
+      columnStyles: { 0: { cellWidth: 44 } },
+      didDrawPage: () => cabecalhoDoPdf(doc, largura, 'Designações mecânicas', titulo,
+        'Princípios que nos ajudam a cumprir nossa designação: 1 Cor. 14:33, 40; Col. 3:23; Isaías 6:8; 1 Cor. 3:9; 15:58; Prov. 15:22; 20:18'),
+    });
+    return { blob: doc.output('blob'), nome: `Designações mecânicas - ${titulo}.pdf` };
+  }
+
+  /** Confere as designações e gera o PDF; null se não der ou se a pessoa desistir. */
+  async function prepararPdfMec() {
+    const todas = reunioesDoPeriodo();
+    const prontas = todas.filter(r => r.data && (r.nota || R.designados(estado.mec, r).length));
+    if (!prontas.length) {
+      avisar('Designe pelo menos uma pessoa antes de gerar o PDF.');
+      return null;
+    }
+    const vazias = todas.length - prontas.length;
+    const faltam = prontas.reduce((n, r) => n + (R.designados(estado.mec, r).length
+      ? R.funcoesDaReuniao(estado.mec, r).flatMap(f => R.nomesNaFuncao(r, f)).filter(x => !x).length : 0), 0);
+    const alertas = [vazias && `${vazias === 1 ? '1 reunião sem ninguém fica' : `${vazias} reuniões sem ninguém ficam`} de fora do PDF.`,
+      faltam && `${faltam === 1 ? 'Falta 1 nome' : `Faltam ${faltam} nomes`} nas outras.`,
+      ...new Set(prontas.flatMap(r => R.repetidosNoDia(estado.mec, r).map(x => `${R.rotuloData(r.data)}, ${textoRepetido(x)}`)))].filter(Boolean);
+    if (alertas.length && !await perguntar(`${alertas.join(' ')} Gerar assim mesmo?`, 'Gerar PDF')) return null;
+    return pdfDasDesignacoes(prontas);
+  }
 
   // --------------------------------------------------------------- arquivos
 
@@ -510,11 +751,27 @@
     }
   }
 
+  /** Aparelho que já tinha o carrinho recebe só as designações, sem perder o que montou. */
+  async function completarDesignacoes() {
+    const vazias = () => !estado.mec.pessoas.length && !estado.mec.reunioes.some(r => r.nota || R.designados(estado.mec, r).length);
+    const senha = localStorage.getItem(CHAVE_LINK);
+    if (!senha || !vazias()) return;
+    const claro = await Cofre.abrir(cofre, senha);
+    if (!claro || !estado || !vazias()) return;
+    const { mec } = R.lerDados(claro);
+    if (!mec.pessoas.length) return;
+    estado.mec = mec;
+    salvar();
+    desenhar();
+    avisar('As designações mecânicas chegaram. Veja a aba Designações.');
+  }
+
   async function procurarCofre() {
     await baixarCofre();
     if (!cofre) return;
     $('buscar-cofre').hidden = false;
-    if (!estado && !await abrirPeloLink()) { pedindoSenha = true; desenhar(); }
+    if (estado) return completarDesignacoes();
+    if (!await abrirPeloLink()) { pedindoSenha = true; desenhar(); }
   }
 
   async function destrancar(e) {
@@ -533,6 +790,15 @@
     localStorage.setItem(CHAVE_LINK, senhaDoTexto($('senha').value));
     $('senha').value = '';
     await trocarPelosPublicados(claro);
+  }
+
+  function cabecalhoDoPdf(doc, largura, nome, titulo, textos) {
+    doc.setFillColor(74, 109, 167).rect(0, 0, largura, 72, 'F');
+    doc.setTextColor(255).setFont('helvetica', 'bold').setFontSize(17);
+    doc.text(nome, 24, 33);
+    doc.text(titulo, largura - 24, 33, { align: 'right' });
+    doc.setFont('helvetica', 'normal').setFontSize(8.5);
+    doc.text(textos, 24, 53);
   }
 
   function gerarPdf(linhas) {
@@ -555,14 +821,8 @@
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 112, textColor: [0, 0, 38] }, 1: { fontStyle: 'bold' },
         2: { cellWidth: 68 }, 3: { cellWidth: 72 }, 4: { cellWidth: 78 } },
       didParseCell: d => { if (d.section === 'body' && faixas[d.row.index]) d.cell.styles.fillColor = [245, 246, 247]; },
-      didDrawPage: () => {
-        doc.setFillColor(74, 109, 167).rect(0, 0, largura, 72, 'F');
-        doc.setTextColor(255).setFont('helvetica', 'bold').setFontSize(17);
-        doc.text('Testemunho público com carrinho', 24, 33);
-        doc.text(titulo, largura - 24, 33, { align: 'right' });
-        doc.setFont('helvetica', 'normal').setFontSize(8.5);
-        doc.text('1 Coríntios 14:40; Mateus 5:37; Filipenses 1:10; Isaías 52:7; Colossenses 4:5; Eclesiastes 5:5', 24, 53);
-      },
+      didDrawPage: () => cabecalhoDoPdf(doc, largura, 'Testemunho público com carrinho', titulo,
+        '1 Coríntios 14:40; Mateus 5:37; Filipenses 1:10; Isaías 52:7; Colossenses 4:5; Eclesiastes 5:5'),
     });
     return { blob: doc.output('blob'), nome: `Programação do carrinho - ${titulo.replaceAll('/', '-')}.pdf` };
   }
@@ -582,15 +842,15 @@
     return gerarPdf(prontas);
   }
 
-  async function baixarPdf() {
-    const pdf = await prepararPdf();
+  async function baixarPdf(preparar) {
+    const pdf = await preparar();
     if (!pdf) return;
     baixarArquivo(pdf.blob, pdf.nome);
     avisar('PDF baixado.');
   }
 
-  async function enviarWhatsapp() {
-    const pdf = await prepararPdf();
+  async function enviarWhatsapp(preparar) {
+    const pdf = await preparar();
     if (!pdf) return;
     const arquivo = new File([pdf.blob], pdf.nome, { type: 'application/pdf' });
     // No celular a tela de compartilhar leva o PDF junto; é só escolher o WhatsApp.
@@ -619,14 +879,17 @@
     $('inicio').hidden = Boolean(estado);
     $('abas').hidden = $('barra-mes').hidden = !pronto;
     $('montar').hidden = !pronto || aba !== 'montar';
+    $('mec').hidden = !pronto || aba !== 'mec';
     $('configurar').hidden = !pronto || aba !== 'configurar';
+    if (aba !== 'configurar') assunto = aba === 'mec' ? 'mec' : 'carrinho';
+    $('titulo').textContent = !pronto ? 'Carrinho e designações' : assunto === 'mec' ? 'Designações mecânicas' : 'Testemunho público com carrinho';
     if (!pronto) return;
     const [ano, mes] = chave.split('-').map(Number);
     $('mes').value = mes;
     $('ano').value = ano;
     if (!estado.meses[chave]) { R.acertarMes(estado, chave); salvar(); }
     for (const b of $('abas').children) b.setAttribute('aria-current', b.dataset.aba === aba ? 'page' : 'false');
-    aba === 'montar' ? desenharMontar() : desenharConfigurar();
+    ({ montar: desenharMontar, mec: desenharMec, configurar: desenharConfigurar })[aba]();
   }
 
   function irPara(ano, mes) {
@@ -641,12 +904,28 @@
   $('mes').append(...R.MESES.map((m, i) => el('option', { value: i + 1, textContent: m })));
   $('mes').onchange = () => irPara(partes()[0], Number($('mes').value));
   $('ano').onchange = () => irPara(Number($('ano').value), partes()[1]);
-  $('mes-anterior').onclick = () => irPara(partes()[0], partes()[1] - 1);
-  $('mes-seguinte').onclick = () => irPara(partes()[0], partes()[1] + 1);
+  const passo = () => assunto === 'mec' ? estado.mec.meses : 1;
+  $('mes-anterior').onclick = () => irPara(partes()[0], partes()[1] - passo());
+  $('mes-seguinte').onclick = () => irPara(partes()[0], partes()[1] + passo());
   $('abas').onclick = e => { if (e.target.dataset.aba) { aba = e.target.dataset.aba; desenhar(); } };
   $('nova-linha').onclick = novaLinha;
-  $('gerar-pdf').onclick = baixarPdf;
-  $('whatsapp').onclick = enviarWhatsapp;
+  $('gerar-pdf').onclick = () => baixarPdf(prepararPdf);
+  $('whatsapp').onclick = () => enviarWhatsapp(prepararPdf);
+  $('mec-pdf').onclick = () => baixarPdf(prepararPdfMec);
+  $('mec-whatsapp').onclick = () => enviarWhatsapp(prepararPdfMec);
+  $('nova-reuniao').onclick = novaReuniao;
+  $('mec-filtro').oninput = desenharPessoasMec;
+  $('mec-nova-pessoa').onsubmit = e => {
+    e.preventDefault();
+    if (incluirPessoa(estado.mec.pessoas, $('mec-nome-novo').value, { pode: [] })) { $('mec-nome-novo').value = ''; $('mec-filtro').value = ''; desenharPessoasMec(); }
+  };
+  $('nova-funcao').onclick = () => {
+    estado.mec.funcoes.push({ id: R.novoId(), nome: '', vagas: 1, quando: 'todas' });
+    salvar();
+    desenharConfigurarMec();
+    $('mec-funcoes').lastElementChild.querySelector('input').focus();
+  };
+  $('assunto').onclick = e => { if (e.target.dataset.assunto) { assunto = e.target.dataset.assunto; desenhar(); } };
   $('filtro').oninput = desenharPessoas;
   $('nova-pessoa').onsubmit = e => {
     e.preventDefault();
@@ -660,7 +939,7 @@
     desenharConfigurar();
     $('turnos').lastElementChild.querySelector('select').focus();
   };
-  $('do-zero').onclick = () => { pedindoSenha = false; estado = { versao: 1, turnos: [], pessoas: [], meses: {} }; aba = 'configurar'; salvar(); desenhar(); };
+  $('do-zero').onclick = () => { pedindoSenha = false; estado = R.lerDados({ turnos: [], pessoas: [] }); aba = 'configurar'; salvar(); desenhar(); };
   $('baixar').onclick = () => {
     const d = new Date();
     baixarArquivo(new Blob([JSON.stringify(estado, null, 1)], { type: 'application/json' }),
